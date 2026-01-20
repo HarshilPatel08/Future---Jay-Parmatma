@@ -1,0 +1,197 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: event-ticketing-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: EventTicketingPlatform
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - event-ticketing-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: event-ticketing-redis
+    command: redis-server --appendonly yes --requirepass redispassword
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - event-ticketing-network
+
+  auth-api:
+    build:
+      context: .
+      dockerfile: src/Modules/Auth/Auth.API/Dockerfile
+    container_name: event-ticketing-auth-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=EventTicketingPlatform;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379,password=redispassword
+    ports:
+      - "5001:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+  events-api:
+    build:
+      context: .
+      dockerfile: src/Modules/Events/Events.API/Dockerfile
+    container_name: event-ticketing-events-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=EventTicketingPlatform;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379,password=redispassword
+    ports:
+      - "5002:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+  bookings-api:
+    build:
+      context: .
+      dockerfile: src/Modules/Bookings/Bookings.API/Dockerfile
+    container_name: event-ticketing-bookings-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=EventTicketingPlatform;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379,password=redispassword
+    ports:
+      - "5003:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+  payments-api:
+    build:
+      context: .
+      dockerfile: src/Modules/Payments/Payments.API/Dockerfile
+    container_name: event-ticketing-payments-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=EventTicketingPlatform;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379,password=redispassword
+    ports:
+      - "5004:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+  notifications-api:
+    build:
+      context: .
+      dockerfile: src/Modules/Notifications/Notifications.API/Dockerfile
+    container_name: event-ticketing-notifications-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=EventTicketingPlatform;Username=postgres;Password=postgres
+      - ConnectionStrings__Redis=redis:6379,password=redispassword
+    ports:
+      - "5005:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:5001
+    container_name: event-ticketing-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - auth-api
+      - events-api
+      - bookings-api
+      - payments-api
+      - notifications-api
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - event-ticketing-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  event-ticketing-network:
+    driver: bridge
+
+

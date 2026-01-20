@@ -1,0 +1,170 @@
+global:
+  resolve_timeout: 5m
+  slack_api_url: '${SLACK_WEBHOOK_URL}'
+  smtp_from: 'alerts@eventticketingplatform.com'
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_auth_username: '${SMTP_USERNAME}'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+
+route:
+  receiver: 'default'
+  group_by: ['alertname', 'cluster', 'service']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 12h
+  routes:
+    # Critical alerts - immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      continue: true
+      group_wait: 0s
+      repeat_interval: 1h
+    
+    # Payment alerts - high priority
+    - match:
+        component: payments
+      receiver: 'payment-alerts'
+      group_wait: 30s
+      repeat_interval: 6h
+    
+    # Security alerts
+    - match:
+        component: security
+      receiver: 'security-alerts'
+      group_wait: 1m
+      repeat_interval: 6h
+    
+    # Infrastructure alerts
+    - match:
+        component: infrastructure
+      receiver: 'infrastructure-alerts'
+      group_wait: 2m
+      repeat_interval: 12h
+
+receivers:
+  - name: 'default'
+    slack_configs:
+      - channel: '#alerts'
+        title: '{{ .GroupLabels.alertname }}'
+        text: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+        send_resolved: true
+    
+    email_configs:
+      - to: 'ops-team@eventticketingplatform.com'
+        headers:
+          Subject: 'Alert: {{ .GroupLabels.alertname }}'
+        html: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+        send_resolved: true
+
+  - name: 'critical-alerts'
+    slack_configs:
+      - channel: '#critical-alerts'
+        title: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        text: |
+          *Severity:* CRITICAL
+          *Component:* {{ .GroupLabels.component }}
+          *Service:* {{ .GroupLabels.service }}
+          
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Description:* {{ .Annotations.description }}
+          *Started:* {{ .StartsAt }}
+          {{ end }}
+        send_resolved: true
+    
+    email_configs:
+      - to: 'oncall@eventticketingplatform.com'
+        headers:
+          Subject: '🚨 CRITICAL ALERT: {{ .GroupLabels.alertname }}'
+        html: |
+          <h2>Critical Alert</h2>
+          <p><strong>Component:</strong> {{ .GroupLabels.component }}</p>
+          <p><strong>Service:</strong> {{ .GroupLabels.service }}</p>
+          <p>{{ range .Alerts }}{{ .Annotations.description }}{{ end }}</p>
+        send_resolved: true
+    
+    pagerduty_configs:
+      - service_key: '${PAGERDUTY_SERVICE_KEY}'
+        description: '{{ .GroupLabels.alertname }}: {{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+
+  - name: 'payment-alerts'
+    slack_configs:
+      - channel: '#payment-alerts'
+        title: '💳 Payment Alert: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Description:* {{ .Annotations.description }}
+          *Started:* {{ .StartsAt }}
+          {{ end }}
+        send_resolved: true
+    
+    email_configs:
+      - to: 'payments-team@eventticketingplatform.com'
+        headers:
+          Subject: 'Payment Alert: {{ .GroupLabels.alertname }}'
+        html: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+        send_resolved: true
+
+  - name: 'security-alerts'
+    slack_configs:
+      - channel: '#security-alerts'
+        title: '🔒 Security Alert: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Description:* {{ .Annotations.description }}
+          *Started:* {{ .StartsAt }}
+          {{ end }}
+        send_resolved: true
+    
+    email_configs:
+      - to: 'security-team@eventticketingplatform.com'
+        headers:
+          Subject: 'Security Alert: {{ .GroupLabels.alertname }}'
+        html: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+        send_resolved: true
+
+  - name: 'infrastructure-alerts'
+    slack_configs:
+      - channel: '#infrastructure-alerts'
+        title: '⚙️ Infrastructure Alert: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Description:* {{ .Annotations.description }}
+          *Started:* {{ .StartsAt }}
+          {{ end }}
+        send_resolved: true
+    
+    email_configs:
+      - to: 'ops-team@eventticketingplatform.com'
+        headers:
+          Subject: 'Infrastructure Alert: {{ .GroupLabels.alertname }}'
+        html: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+        send_resolved: true
+
+inhibit_rules:
+  # If database is down, inhibit all other alerts
+  - source_match:
+      alertname: DatabaseDown
+    target_match:
+      component: database
+    equal: ['cluster']
+  
+  # If Redis is down, inhibit booking-related alerts
+  - source_match:
+      alertname: RedisDown
+    target_match:
+      component: bookings
+    equal: ['cluster']
+  
+  # If service is unhealthy, inhibit health check alerts
+  - source_match:
+      alertname: ServiceUnhealthy
+    target_match:
+      alertname: HealthCheckFailing
+    equal: ['service']
+
+

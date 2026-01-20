@@ -1,0 +1,131 @@
+{
+  "dashboard": {
+    "title": "Booking Metrics Dashboard",
+    "tags": ["bookings", "conflicts", "production"],
+    "timezone": "browser",
+    "schemaVersion": 27,
+    "version": 1,
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Booking Creation Rate",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "targets": [
+          {
+            "expr": "sum(rate(http_requests_total{endpoint=\"/api/bookings\",method=\"POST\"}[5m]))",
+            "legendFormat": "Bookings/sec",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "reqps", "label": "Bookings/sec"},
+          {"format": "short"}
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Booking Conflicts (409)",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+        "targets": [
+          {
+            "expr": "sum(rate(http_requests_total{endpoint=\"/api/bookings\",status_code=\"409\"}[5m]))",
+            "legendFormat": "Conflicts/sec",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "reqps", "label": "Conflicts/sec"},
+          {"format": "short"}
+        ],
+        "thresholds": [
+          {"value": 0, "color": "green"},
+          {"value": 1, "color": "yellow"},
+          {"value": 5, "color": "red"}
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Redis Lock Wait Time",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, sum(rate(redis_lock_wait_seconds_bucket[5m])) by (le, lock_key))",
+            "legendFormat": "{{lock_key}}",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "s", "label": "Wait Time"},
+          {"format": "short"}
+        ],
+        "thresholds": [
+          {"value": 0, "color": "green"},
+          {"value": 0.5, "color": "yellow"},
+          {"value": 2, "color": "red"}
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Redis Lock Contention",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+        "targets": [
+          {
+            "expr": "sum(rate(redis_lock_contention_total[5m])) by (lock_key)",
+            "legendFormat": "{{lock_key}}",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "reqps", "label": "Contention/sec"},
+          {"format": "short"}
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Lock Acquisition Success Rate",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+        "targets": [
+          {
+            "expr": "sum(rate(redis_lock_acquisitions_total{status=\"success\"}[5m])) / sum(rate(redis_lock_acquisitions_total[5m])) * 100",
+            "legendFormat": "Success Rate",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "percent", "label": "Success %", "max": 100},
+          {"format": "short"}
+        ],
+        "thresholds": [
+          {"value": 0, "color": "red"},
+          {"value": 80, "color": "yellow"},
+          {"value": 95, "color": "green"}
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Active Locks",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+        "targets": [
+          {
+            "expr": "sum(redis_active_locks) by (lock_key)",
+            "legendFormat": "{{lock_key}}",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {"format": "short", "label": "Active Locks"},
+          {"format": "short"}
+        ]
+      }
+    ]
+  }
+}
+
+

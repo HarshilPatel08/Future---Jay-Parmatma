@@ -1,0 +1,82 @@
+groups:
+  - name: log_alerts
+    interval: 30s
+    rules:
+      - alert: PaymentFailureDetected
+        expr: |
+          sum(rate({job="application"} |= "payment" |= "failed" [5m])) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          component: payments
+        annotations:
+          summary: "Payment failures detected in logs"
+          description: "Payment failures detected: {{ $value }}/sec"
+
+      - alert: BookingConflictDetected
+        expr: |
+          sum(rate({job="application"} |= "booking" |= "conflict" | status_code="409" [5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: bookings
+        annotations:
+          summary: "Booking conflicts detected in logs"
+          description: "Booking conflicts: {{ $value }}/sec"
+
+      - alert: WebhookReplayDetected
+        expr: |
+          sum(rate({job="application"} |= "webhook" |= "replay" [5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          component: payments
+        annotations:
+          summary: "Webhook replay attempts detected"
+          description: "Webhook replays: {{ $value }}/sec"
+
+      - alert: AccountLockoutDetected
+        expr: |
+          sum(rate({job="application"} |= "account" |= "locked" [5m])) > 1
+        for: 2m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: "Account lockouts detected"
+          description: "Account lockouts: {{ $value }}/sec"
+
+      - alert: AdminActionDetected
+        expr: |
+          sum(rate({job="application"} |= "admin" |= "action" [5m])) > 0
+        for: 1m
+        labels:
+          severity: info
+          component: admin
+        annotations:
+          summary: "Admin action detected"
+          description: "Admin action logged: {{ $value }}"
+
+      - alert: DatabaseErrorDetected
+        expr: |
+          sum(rate({job="application"} |= "database" |= "error" [5m])) > 0.5
+        for: 5m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "Database errors detected"
+          description: "Database errors: {{ $value }}/sec"
+
+      - alert: RedisErrorDetected
+        expr: |
+          sum(rate({job="application"} |= "redis" |= "error" [5m])) > 0.5
+        for: 5m
+        labels:
+          severity: critical
+          component: redis
+        annotations:
+          summary: "Redis errors detected"
+          description: "Redis errors: {{ $value }}/sec"
+
+

@@ -1,0 +1,140 @@
+name: Frontend Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      version:
+        description: 'Docker image tag (leave empty for latest)'
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-deploy.yml'
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.eventticketingplatform.com
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          version: 'v5.0.0'
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl config set-cluster k8s --server=${{ secrets.K8S_STAGING_SERVER }}
+          kubectl config set-credentials k8s --token=${{ secrets.K8S_STAGING_TOKEN }}
+          kubectl config set-context k8s --cluster=k8s --user=k8s
+          kubectl config use-context k8s
+          
+          # Update image tag
+          cd k8s/staging
+          kustomize edit set image frontend=${{ secrets.DOCKER_USERNAME }}/event-ticketing-frontend:${{ github.event.inputs.version || 'develop' }}
+          
+          # Apply manifests
+          kustomize build . | kubectl apply -f -
+          
+          # Wait for rollout
+          kubectl rollout status deployment/frontend -n event-ticketing-staging --timeout=5m
+
+      - name: Health check
+        run: |
+          sleep 30
+          response=$(curl -f https://staging.eventticketingplatform.com || echo "FAILED")
+          if [ "$response" == "FAILED" ]; then
+            echo "Health check failed, rolling back..."
+            kubectl rollout undo deployment/frontend -n event-ticketing-staging
+            exit 1
+          fi
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://eventticketingplatform.com
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          version: 'v5.0.0'
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl config set-cluster k8s --server=${{ secrets.K8S_PRODUCTION_SERVER }}
+          kubectl config set-credentials k8s --token=${{ secrets.K8S_PRODUCTION_TOKEN }}
+          kubectl config set-context k8s --cluster=k8s --user=k8s
+          kubectl config use-context k8s
+          
+          # Update image tag
+          cd k8s/production
+          kustomize edit set image frontend=${{ secrets.DOCKER_USERNAME }}/event-ticketing-frontend:${{ github.event.inputs.version || 'latest' }}
+          
+          # Apply manifests
+          kustomize build . | kubectl apply -f -
+          
+          # Wait for rollout
+          kubectl rollout status deployment/frontend -n event-ticketing-production --timeout=10m
+
+      - name: Health check
+        run: |
+          sleep 60
+          response=$(curl -f https://eventticketingplatform.com || echo "FAILED")
+          if [ "$response" == "FAILED" ]; then
+            echo "Health check failed, rolling back..."
+            kubectl rollout undo deployment/frontend -n event-ticketing-production
+            exit 1
+          fi
+
+      - name: Invalidate CDN cache
+        run: |
+          # Invalidate CloudFront or CDN cache
+          aws cloudfront create-invalidation --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} --paths "/*"
+        continue-on-error: true
+
+      - name: Notify deployment
+        if: success()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: 'Production deployment successful'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+
+

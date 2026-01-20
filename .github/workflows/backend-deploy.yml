@@ -1,0 +1,179 @@
+name: Backend Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      version:
+        description: 'Docker image tag (leave empty for latest)'
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - '.github/workflows/backend-deploy.yml'
+
+env:
+  DOTNET_VERSION: '8.0.x'
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging-api.eventticketingplatform.com
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          version: 'v5.0.0'
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl config set-cluster k8s --server=${{ secrets.K8S_STAGING_SERVER }}
+          kubectl config set-credentials k8s --token=${{ secrets.K8S_STAGING_TOKEN }}
+          kubectl config set-context k8s --cluster=k8s --user=k8s
+          kubectl config use-context k8s
+          
+          # Update image tags
+          cd k8s/staging
+          kustomize edit set image auth-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-auth:${{ github.event.inputs.version || 'develop' }}
+          kustomize edit set image events-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-events:${{ github.event.inputs.version || 'develop' }}
+          kustomize edit set image bookings-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-bookings:${{ github.event.inputs.version || 'develop' }}
+          kustomize edit set image payments-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-payments:${{ github.event.inputs.version || 'develop' }}
+          kustomize edit set image notifications-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-notifications:${{ github.event.inputs.version || 'develop' }}
+          
+          # Apply manifests
+          kustomize build . | kubectl apply -f -
+          
+          # Wait for rollout
+          kubectl rollout status deployment/auth-api -n event-ticketing-staging --timeout=5m
+          kubectl rollout status deployment/events-api -n event-ticketing-staging --timeout=5m
+          kubectl rollout status deployment/bookings-api -n event-ticketing-staging --timeout=5m
+          kubectl rollout status deployment/payments-api -n event-ticketing-staging --timeout=5m
+          kubectl rollout status deployment/notifications-api -n event-ticketing-staging --timeout=5m
+
+      - name: Run database migrations
+        run: |
+          kubectl run migration-job --image=${{ secrets.DOCKER_USERNAME }}/event-ticketing-auth:${{ github.event.inputs.version || 'develop' }} \
+            --restart=Never \
+            --env="ConnectionStrings__DefaultConnection=${{ secrets.STAGING_DB_CONNECTION }}" \
+            -- dotnet ef database update --project src/Modules/Auth/Auth.Infrastructure
+          kubectl wait --for=condition=complete --timeout=300s job/migration-job
+          kubectl delete job migration-job
+
+      - name: Health check
+        run: |
+          sleep 30
+          response=$(curl -f https://staging-api.eventticketingplatform.com/health || echo "FAILED")
+          if [ "$response" == "FAILED" ]; then
+            echo "Health check failed, rolling back..."
+            kubectl rollout undo deployment/auth-api -n event-ticketing-staging
+            kubectl rollout undo deployment/events-api -n event-ticketing-staging
+            kubectl rollout undo deployment/bookings-api -n event-ticketing-staging
+            kubectl rollout undo deployment/payments-api -n event-ticketing-staging
+            kubectl rollout undo deployment/notifications-api -n event-ticketing-staging
+            exit 1
+          fi
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://api.eventticketingplatform.com
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          version: 'v5.0.0'
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl config set-cluster k8s --server=${{ secrets.K8S_PRODUCTION_SERVER }}
+          kubectl config set-credentials k8s --token=${{ secrets.K8S_PRODUCTION_TOKEN }}
+          kubectl config set-context k8s --cluster=k8s --user=k8s
+          kubectl config use-context k8s
+          
+          # Update image tags
+          cd k8s/production
+          kustomize edit set image auth-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-auth:${{ github.event.inputs.version || 'latest' }}
+          kustomize edit set image events-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-events:${{ github.event.inputs.version || 'latest' }}
+          kustomize edit set image bookings-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-bookings:${{ github.event.inputs.version || 'latest' }}
+          kustomize edit set image payments-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-payments:${{ github.event.inputs.version || 'latest' }}
+          kustomize edit set image notifications-api=${{ secrets.DOCKER_USERNAME }}/event-ticketing-notifications:${{ github.event.inputs.version || 'latest' }}
+          
+          # Apply manifests with blue-green deployment strategy
+          kustomize build . | kubectl apply -f -
+          
+          # Wait for rollout
+          kubectl rollout status deployment/auth-api -n event-ticketing-production --timeout=10m
+          kubectl rollout status deployment/events-api -n event-ticketing-production --timeout=10m
+          kubectl rollout status deployment/bookings-api -n event-ticketing-production --timeout=10m
+          kubectl rollout status deployment/payments-api -n event-ticketing-production --timeout=10m
+          kubectl rollout status deployment/notifications-api -n event-ticketing-production --timeout=10m
+
+      - name: Run database migrations
+        run: |
+          kubectl run migration-job --image=${{ secrets.DOCKER_USERNAME }}/event-ticketing-auth:${{ github.event.inputs.version || 'latest' }} \
+            --restart=Never \
+            --env="ConnectionStrings__DefaultConnection=${{ secrets.PRODUCTION_DB_CONNECTION }}" \
+            -- dotnet ef database update --project src/Modules/Auth/Auth.Infrastructure
+          kubectl wait --for=condition=complete --timeout=600s job/migration-job
+          kubectl delete job migration-job
+
+      - name: Health check
+        run: |
+          sleep 60
+          response=$(curl -f https://api.eventticketingplatform.com/health || echo "FAILED")
+          if [ "$response" == "FAILED" ]; then
+            echo "Health check failed, rolling back..."
+            kubectl rollout undo deployment/auth-api -n event-ticketing-production
+            kubectl rollout undo deployment/events-api -n event-ticketing-production
+            kubectl rollout undo deployment/bookings-api -n event-ticketing-production
+            kubectl rollout undo deployment/payments-api -n event-ticketing-production
+            kubectl rollout undo deployment/notifications-api -n event-ticketing-production
+            exit 1
+          fi
+
+      - name: Notify deployment
+        if: success()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: 'Production deployment successful'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        continue-on-error: true
+
+

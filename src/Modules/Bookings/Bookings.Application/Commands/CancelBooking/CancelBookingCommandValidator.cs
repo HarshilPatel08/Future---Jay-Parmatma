@@ -1,0 +1,21 @@
+using FluentValidation;
+
+namespace Bookings.Application.Commands.CancelBooking;
+
+public class CancelBookingCommandValidator : AbstractValidator<CancelBookingCommand>
+{
+    public CancelBookingCommandValidator()
+    {
+        RuleFor(x => x.BookingId)
+            .NotEmpty().WithMessage("BookingId is required.");
+
+        RuleFor(x => x.UserId)
+            .NotEmpty().WithMessage("UserId is required.");
+
+        RuleFor(x => x.Reason)
+            .NotEmpty().WithMessage("Cancellation reason is required.")
+            .MaximumLength(500).WithMessage("Cancellation reason cannot exceed 500 characters.");
+    }
+}
+
+

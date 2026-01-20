@@ -1,0 +1,275 @@
+groups:
+  - name: api_alerts
+    interval: 30s
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status_code=~"5.."}[5m])) / 
+          sum(rate(http_requests_total[5m])) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value }}% (threshold: 5%)"
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95, 
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "High P95 latency detected"
+          description: "P95 latency is {{ $value }}s for endpoint {{ $labels.endpoint }} (threshold: 2s)"
+
+      - alert: HighLatencyP99
+        expr: |
+          histogram_quantile(0.99, 
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) > 5
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "High P99 latency detected"
+          description: "P99 latency is {{ $value }}s for endpoint {{ $labels.endpoint }} (threshold: 5s)"
+
+  - name: booking_alerts
+    interval: 30s
+    rules:
+      - alert: HighBookingConflictRate
+        expr: |
+          sum(rate(http_requests_total{endpoint="/api/bookings",status_code="409"}[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          component: bookings
+        annotations:
+          summary: "High booking conflict rate"
+          description: "Booking conflicts are {{ $value }}/sec (threshold: 5/sec)"
+
+      - alert: RedisLockContentionHigh
+        expr: |
+          sum(rate(redis_lock_contention_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          component: bookings
+        annotations:
+          summary: "High Redis lock contention"
+          description: "Lock contention is {{ $value }}/sec (threshold: 10/sec)"
+
+      - alert: RedisLockWaitTimeHigh
+        expr: |
+          histogram_quantile(0.95, 
+            sum(rate(redis_lock_wait_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          component: bookings
+        annotations:
+          summary: "High Redis lock wait time"
+          description: "P95 lock wait time is {{ $value }}s (threshold: 2s)"
+
+  - name: payment_alerts
+    interval: 30s
+    rules:
+      - alert: PaymentFailureRateHigh
+        expr: |
+          sum(rate(payment_attempts_total{status="failed"}[5m])) / 
+          sum(rate(payment_attempts_total[5m])) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          component: payments
+        annotations:
+          summary: "High payment failure rate"
+          description: "Payment failure rate is {{ $value }}% (threshold: 5%)"
+
+      - alert: PaymentSuccessRateLow
+        expr: |
+          sum(rate(payment_attempts_total{status="success"}[5m])) / 
+          sum(rate(payment_attempts_total[5m])) * 100 < 95
+        for: 10m
+        labels:
+          severity: critical
+          component: payments
+        annotations:
+          summary: "Low payment success rate"
+          description: "Payment success rate is {{ $value }}% (threshold: 95%)"
+
+      - alert: WebhookReplayDetected
+        expr: |
+          sum(rate(webhook_replay_attempts_total[5m])) > 1
+        for: 2m
+        labels:
+          severity: warning
+          component: payments
+        annotations:
+          summary: "Webhook replay attempts detected"
+          description: "Webhook replay attempts: {{ $value }}/sec"
+
+  - name: security_alerts
+    interval: 30s
+    rules:
+      - alert: HighLoginFailureRate
+        expr: |
+          sum(rate(login_attempts_total{status="failed"}[5m])) / 
+          sum(rate(login_attempts_total[5m])) * 100 > 25
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: "High login failure rate"
+          description: "Login failure rate is {{ $value }}% (threshold: 25%)"
+
+      - alert: AccountLockoutSpike
+        expr: |
+          sum(rate(account_lockouts_total[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: "Account lockout spike detected"
+          description: "Account lockouts: {{ $value }}/sec"
+
+      - alert: RateLimitAbuse
+        expr: |
+          sum(rate(rate_limit_hits_total[5m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+          component: security
+        annotations:
+          summary: "Rate limit abuse detected"
+          description: "Rate limit hits: {{ $value }}/sec"
+
+  - name: infrastructure_alerts
+    interval: 30s
+    rules:
+      - alert: HighCPUUsage
+        expr: |
+          sum(rate(container_cpu_usage_seconds_total[5m])) by (pod) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+          component: infrastructure
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}% for pod {{ $labels.pod }}"
+
+      - alert: HighMemoryUsage
+        expr: |
+          sum(container_memory_usage_bytes) by (pod) / 
+          sum(container_spec_memory_limit_bytes) by (pod) * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+          component: infrastructure
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}% for pod {{ $labels.pod }}"
+
+      - alert: PodRestartLoop
+        expr: |
+          sum(increase(kube_pod_container_status_restarts_total[15m])) by (pod) > 5
+        for: 5m
+        labels:
+          severity: critical
+          component: infrastructure
+        annotations:
+          summary: "Pod restart loop detected"
+          description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in 15 minutes"
+
+      - alert: DatabaseConnectionPoolExhausted
+        expr: |
+          sum(pg_stat_database_numbackends) > 180
+        for: 5m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "Active connections: {{ $value }} (limit: 200)"
+
+      - alert: DatabaseSlowQueries
+        expr: |
+          histogram_quantile(0.95, 
+            sum(rate(db_query_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "Slow database queries detected"
+          description: "P95 query duration is {{ $value }}s"
+
+      - alert: RedisMemoryHigh
+        expr: |
+          redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          component: redis
+        annotations:
+          summary: "Redis memory usage high"
+          description: "Redis memory usage is {{ $value }}%"
+
+      - alert: RedisDown
+        expr: |
+          up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: redis
+        annotations:
+          summary: "Redis is down"
+          description: "Redis instance is not responding"
+
+      - alert: DatabaseDown
+        expr: |
+          up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "Database is down"
+          description: "PostgreSQL instance is not responding"
+
+  - name: health_alerts
+    interval: 30s
+    rules:
+      - alert: ServiceUnhealthy
+        expr: |
+          up{job=~"auth-api|events-api|bookings-api|payments-api|notifications-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "Service is unhealthy"
+          description: "Service {{ $labels.job }} is down"
+
+      - alert: HealthCheckFailing
+        expr: |
+          health_check_status == 0
+        for: 3m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "Health check failing"
+          description: "Health check is failing for {{ $labels.service }}"
+
+

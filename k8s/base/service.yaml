@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-api
+  labels:
+    app: auth-api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: auth-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: events-api
+  labels:
+    app: events-api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: events-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bookings-api
+  labels:
+    app: bookings-api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: bookings-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-api
+  labels:
+    app: payments-api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: payments-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifications-api
+  labels:
+    app: notifications-api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: notifications-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 3000
+    protocol: TCP
+    name: http
+  selector:
+    app: frontend
+
+

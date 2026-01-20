@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  Logging__LogLevel__Default: "Information"
+  Logging__LogLevel__Microsoft.AspNetCore: "Warning"
+  RateLimiting__PerUser__PermitLimit: "200"
+  RateLimiting__PerUser__WindowMinutes: "1"
+  RateLimiting__PaymentEndpoints__PermitLimit: "20"
+  RateLimiting__PaymentEndpoints__WindowMinutes: "1"
+  Booking__SeatLockDurationMinutes: "15"
+
+
